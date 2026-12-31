@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/chat/:id", "destination": "/chat.html" },
     { "source": "/comments/:id", "destination": "/comments.html" },
     { "source": "/live", "destination": "/index.html" },
     { "source": "/setup", "destination": "/setup.html" },

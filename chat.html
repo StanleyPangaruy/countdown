@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat history overlay</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@600;700&display=swap" rel="stylesheet">
+<!--
+  /chat/<Social Stream session id>
+  Newest comment at the bottom, older ones pushed up. Needs "Send chat to the API server" (server2) on in Social Stream.
+-->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  /* Bottom right, just above the broadcast banner. Older comments fade out at the top. */
+  #feed {
+    position: absolute; right: 1.6vw; bottom: 17.5vh; width: 25vw; height: 46vh; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22%); mask-image: linear-gradient(to bottom, transparent, #000 22%);
+    transition: opacity .6s;
+  }
+  #feed.away { opacity: 0; }
+  #list { position: absolute; left: 0; right: 0; bottom: 0; }
+  .msg {
+    box-sizing: border-box; width: -webkit-fit-content; width: fit-content; max-width: 100%;
+    margin-top: .5vw; padding: .45vw .8vw .55vw; border-radius: .6vw; background: rgba(11,29,91,.58);
+    font-family: Barlow, Roboto, sans-serif; line-height: 1.22; text-shadow: 0 .08vw .2vw rgba(0,0,0,.85);
+  }
+  .name { color: #ffc61a; font-size: 1.05vw; font-weight: 700; }
+  .text {
+    color: #fff; font-size: 1.4vw; font-weight: 600; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  .new { animation: rise .35s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(1.5vw); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<div id="feed"><div id="list"></div></div>
+<script>
+(function () {
+  var KEEP = 30, MAX_AGE = 6 * 3600000;
+  var NEW_YEAR = Date.parse('2027-01-01T00:00:00+08:00');
+  var feed = document.getElementById('feed'), list = document.getElementById('list');
+  var q = new URLSearchParams(location.search);
+  var id = decodeURIComponent((/^\/chat\/([^\/]+)\/?$/.exec(location.pathname) || [])[1] || q.get('id') || '');
+  if (!id) {
+    document.body.textContent = 'Add your Social Stream session ID to the end of this address: ' + location.origin + '/chat/YOUR_ID';
+    return;
+  }
+
+  // Saved on this device, so a reload brings the history back
+  var storeKey = 'chat:' + id, items = [];
+  try { items = JSON.parse(localStorage.getItem(storeKey)) || []; } catch (e) {}
+  items = items.filter(function (m) { return Date.now() - m.at < MAX_AGE; });
+  function save() { try { localStorage.setItem(storeKey, JSON.stringify(items)); } catch (e) {} }
+
+  // Comments arrive as HTML. Only plain text and emoji are kept.
+  function plain(html) {
+    var doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    [].forEach.call(doc.querySelectorAll('script,style'), function (n) { n.remove(); });
+    [].forEach.call(doc.querySelectorAll('img'), function (n) { n.replaceWith(n.alt || ''); });
+    return doc.body.textContent.replace(/\s+/g, ' ').trim();
+  }
+
+  function show(m, fresh) {
+    var box = document.createElement('div'), name = document.createElement('div'), text = document.createElement('div');
+    box.className = fresh ? 'msg new' : 'msg';
+    box.setAttribute('data-id', m.id);
+    name.className = 'name'; name.textContent = m.name;
+    text.className = 'text'; text.textContent = m.text;
+    box.appendChild(name); box.appendChild(text); list.appendChild(box);
+    while (list.children.length > KEEP) list.removeChild(list.firstChild);
+  }
+
+  function remove(d) {
+    items = items.filter(function (m) {
+      var hit = d.id != null ? m.id === String(d.id) : d.chatname && m.name === plain(d.chatname);
+      if (hit) [].forEach.call(list.children, function (n) { if (n.getAttribute('data-id') === m.id) n.remove(); });
+      return !hit;
+    });
+    save();
+  }
+
+  function receive(data) {
+    if (data && data.overlayNinja) data = data.overlayNinja;
+    if (!data || typeof data !== 'object') return;
+    if (data.delete) return remove(data.delete);
+    if (data.event || data.action) return;
+    var m = { id: String(data.id != null ? data.id : Date.now() + Math.random()), name: plain(data.chatname), text: plain(data.chatmessage), at: Date.now() };
+    if (!m.name || !m.text) return;
+    if (/https?:\/\/|www\./i.test(m.text)) return; // no links on air
+    if (items.some(function (o) { return o.id === m.id || (o.name === m.name && o.text === m.text && m.at - o.at < 60000); })) return;
+    items.push(m);
+    items = items.slice(-KEEP);
+    save();
+    show(m, true);
+  }
+
+  var tries = 0;
+  function connect() {
+    var ws = new WebSocket('wss://io.socialstream.ninja/extension');
+    ws.onopen = function () { tries = 0; ws.send(JSON.stringify({ join: id.split(',')[0], out: 3, in: 4 })); };
+    ws.onmessage = function (e) { try { receive(JSON.parse(e.data)); } catch (err) {} };
+    ws.onclose = function () { tries++; setTimeout(connect, Math.min(15000, 500 * tries)); };
+  }
+
+  // Step aside for the big 10 to 1
+  var offset = 0;
+  fetch('/api/time', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    .then(function (t) { offset = t.now - Date.now(); }).catch(function () {});
+  setInterval(function () {
+    var left = NEW_YEAR - Date.now() - offset;
+    feed.className = left > 0 && left < 20000 ? 'away' : '';
+  }, 500);
+
+  items.forEach(function (m) { show(m, false); });
+  connect();
+})();
+</script>
+</body>
+</html>
