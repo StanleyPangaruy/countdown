@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Countdown overlay</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<!--
+  URL options:
+    to     end moment, ISO date-time with zone (2027-01-01T00:00:00Z)
+    sec    or: seconds to count down from, starting when the page loads
+    label  text above the timer
+    end    text shown when it reaches zero (empty = stay on 00:00)
+    color  hex without the #
+    size   digit height, percent of screen width
+    pos    tl tc tr ml mc mr bl bc br
+    panel  1 = dark panel behind the text
+    final  1 = last 10 seconds fill the screen
+-->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body {
+    display: flex; box-sizing: border-box; padding: 4vh 4vw;
+    font-family: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+    font-weight: 700; color: #fff;
+  }
+  #box { white-space: nowrap; text-align: center; line-height: 1; text-shadow: 0 .03em .08em rgba(0,0,0,.75), 0 0 .3em rgba(0,0,0,.45); }
+  .panel #box { background: rgba(10,14,20,.78); padding: .2em .32em; border-radius: .08em; text-shadow: none; }
+  #label { font-size: .3em; font-weight: 600; margin-bottom: .2em; }
+  #label:empty { display: none; }
+  /* Fixed-width digits so the timer never wobbles */
+  .d { display: inline-block; width: .5em; text-align: center; }
+  .c { display: inline-block; width: .26em; text-align: center; }
+  .u { font-size: .5em; margin: 0 .3em 0 .06em; }
+</style>
+</head>
+<body>
+<div id="box"><div id="label"></div><div id="time"></div></div>
+<script>
+(function () {
+  var loadedAt = Date.now();
+  var q = new URLSearchParams(location.search);
+  var box = document.getElementById('box');
+  var labelEl = document.getElementById('label');
+  var timeEl = document.getElementById('time');
+
+  var fixedEnd = Date.parse(q.get('to') || '');
+  var seconds = Math.max(0, parseInt(q.get('sec'), 10) || 0);
+  var label = q.get('label') || '';
+  var endText = q.get('end') || '';
+  var size = Math.min(24, Math.max(3, parseFloat(q.get('size')) || 12));
+  var pos = /^[tmb][lcr]$/.test(q.get('pos') || '') ? q.get('pos') : 'mc';
+  var color = q.get('color') || '';
+  var clockOffset = 0; // server time minus device time
+
+  if (/^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) document.body.style.color = '#' + color;
+  if (q.get('panel') === '1') document.body.className = 'panel';
+  var bigFinish = q.get('final') === '1';
+  var normalSize = size;
+
+  function place(at, newSize) {
+    size = newSize;
+    document.body.style.alignItems = { t: 'flex-start', m: 'center', b: 'flex-end' }[at[0]];
+    document.body.style.justifyContent = { l: 'flex-start', c: 'center', r: 'flex-end' }[at[1]];
+  }
+  place(pos, normalSize);
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function format(s) {
+    var d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+    var out = pad(m) + ':' + pad(s % 60);
+    if (h || d) out = pad(h) + ':' + out;
+    return d ? d + 'd' + out : out;
+  }
+
+  // Shrinks the text if it would run off the screen
+  function fit() {
+    box.style.fontSize = size + 'vw';
+    var room = window.innerWidth * 0.92, width = box.offsetWidth;
+    if (width > room) box.style.fontSize = (size * room / width) + 'vw';
+  }
+
+  var shown = null, shownLayout = null;
+  function draw(text, isTime, big) {
+    var key = (big ? 'big' : '') + isTime + text;
+    if (key === shown) return;
+    var layout = [!!big, isTime, isTime ? text.length : text].join();
+    var resized = layout !== shownLayout;
+    shownLayout = layout;
+    shown = key;
+    if (big) place('mc', 40); else place(pos, normalSize);
+    labelEl.textContent = isTime && !big ? label : '';
+    if (isTime) {
+      timeEl.innerHTML = text.replace(/./g, function (ch) {
+        return '<span class="' + (ch === ':' ? 'c' : ch === 'd' ? 'u' : 'd') + '">' + ch + '</span>';
+      });
+    } else {
+      timeEl.textContent = text;
+    }
+    if (resized) fit();
+  }
+
+  function tick() {
+    var left = isNaN(fixedEnd)
+      ? loadedAt + seconds * 1000 - Date.now()
+      : fixedEnd - (Date.now() + clockOffset);
+    var s = Math.max(0, Math.ceil(left / 1000));
+    if (s === 0 && endText) draw(endText, false);
+    else if (bigFinish && s > 0 && s <= 10) draw(String(s), true, true);
+    else draw(format(s), true);
+  }
+
+  function syncClock() {
+    var sent = Date.now();
+    fetch('/api/time', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('no server clock'); return r.json(); })
+      .then(function (t) {
+        var got = Date.now();
+        if (typeof t.now === 'number' && got - sent < 5000) clockOffset = t.now - (sent + got) / 2;
+      })
+      .catch(function () { setTimeout(syncClock, 15000); /* device clock until it works */ });
+  }
+
+  tick();
+  setInterval(tick, 100);
+  if (!isNaN(fixedEnd)) { syncClock(); setInterval(syncClock, 300000); }
+  window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+})();
+</script>
+</body>
+</html>
