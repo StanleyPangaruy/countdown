@@ -7,7 +7,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@600;700&display=swap" rel="stylesheet">
 <!--
   /chat/<Social Stream session id>
-  Newest comment at the bottom, older ones pushed up. Needs "Send chat to the API server" (server2) on in Social Stream.
+  Newest comment at the bottom, older ones pushed up. Each one fades out after 30 seconds;
+  add ?hide=60 for another time in seconds, or ?hide=0 to keep them on screen.
+  Needs "Send chat to the API server" (server2) on in Social Stream.
 -->
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
@@ -29,6 +31,8 @@
     color: #fff; font-size: 1.4vw; font-weight: 600; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
   }
+  .msg { transition: opacity .8s; }
+  .msg.gone { opacity: 0; }
   .new { animation: rise .35s ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(1.5vw); } to { opacity: 1; transform: none; } }
 </style>
@@ -37,7 +41,7 @@
 <div id="feed"><div id="list"></div></div>
 <script>
 (function () {
-  var KEEP = 30, MAX_AGE = 6 * 3600000;
+  var KEEP = 30;
   var NEW_YEAR = Date.parse('2027-01-01T00:00:00+08:00');
   var feed = document.getElementById('feed'), list = document.getElementById('list');
   var q = new URLSearchParams(location.search);
@@ -47,10 +51,14 @@
     return;
   }
 
+  var hide = parseFloat(q.get('hide'));
+  if (!(hide >= 0)) hide = 30;
+  var maxAge = hide ? hide * 1000 : 6 * 3600000;
+
   // Saved on this device, so a reload brings the history back
   var storeKey = 'chat:' + id, items = [];
   try { items = JSON.parse(localStorage.getItem(storeKey)) || []; } catch (e) {}
-  items = items.filter(function (m) { return Date.now() - m.at < MAX_AGE; });
+  items = items.filter(function (m) { return Date.now() - m.at < maxAge; });
   function save() { try { localStorage.setItem(storeKey, JSON.stringify(items)); } catch (e) {} }
 
   // Comments arrive as HTML. Only plain text and emoji are kept.
@@ -69,6 +77,10 @@
     text.className = 'text'; text.textContent = m.text;
     box.appendChild(name); box.appendChild(text); list.appendChild(box);
     while (list.children.length > KEEP) list.removeChild(list.firstChild);
+    if (hide) setTimeout(function () {
+      box.className = 'msg gone';
+      setTimeout(function () { box.remove(); }, 900);
+    }, Math.max(0, m.at + maxAge - Date.now()));
   }
 
   function remove(d) {
