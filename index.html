@@ -7,6 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@1,800&family=Lobster&display=swap" rel="stylesheet">
 <!--
   This page is the overlay. With no options it counts down to New Year 2027 (GMT+8).
+  /live (or ?live) is the same, placed lower left just above the broadcast banner.
   /setup makes links with these options:
     to     end moment, ISO date-time with zone (2026-12-31T16:00:00Z)
     sec    or: seconds to count down from, starting when the page loads
@@ -49,6 +50,7 @@
   var q = new URLSearchParams(location.search);
   function option(name, fallback) { return q.has(name) ? q.get(name) : fallback; }
 
+  var live = /^\/live\/?$/.test(location.pathname) || q.has('live');
   var svg = document.getElementById('art');
   var layers = document.getElementById('layers');
   var seconds = q.has('sec') ? Math.max(0, parseInt(q.get('sec'), 10) || 0) : null;
@@ -56,8 +58,8 @@
   if (isNaN(endsAt)) endsAt = Date.parse(NEW_YEAR);
   var label = option('label', 'New Year in');
   var endText = option('end', 'Happy New Year 2027!');
-  var size = Math.min(24, Math.max(3, parseFloat(q.get('size')) || 7));
-  var pos = /^[tmb][lcr]$/.test(q.get('pos') || '') ? q.get('pos') : 'tl';
+  var size = Math.min(24, Math.max(3, parseFloat(q.get('size')) || (live ? 4.5 : 7)));
+  var pos = /^[tmb][lcr]$/.test(q.get('pos') || '') ? q.get('pos') : live ? 'bl' : 'tl';
   var bigFinish = q.get('final') !== '0';
   var color = /^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(q.get('color') || '') ? '#' + q.get('color') : 'url(#white)';
   var clockOffset = 0; // server time minus device time
@@ -128,7 +130,9 @@
     var topY = script ? -146 : -84, bottomY = /[gjpqy,]/.test(main) && isMessage ? 34 : 14;
     var w = half * 2, h = bottomY - topY;
     var at = look === 'big' ? 'mc' : pos;
-    var unit = (look === 'big' ? 45 : size) / 100 * window.innerWidth / 100;
+    // Live layout: clear the banner, but keep the big numbers in the true center
+    if (live) document.body.style.padding = look === 'big' ? '0' : '4vh 1.6vw 15vh';
+    var unit = (look === 'big' ? (live ? 40 : 45) : size) / 100 * window.innerWidth / 100;
     unit = Math.min(unit, window.innerWidth * 0.95 / w, window.innerHeight * 0.92 / h);
     svg.setAttribute('viewBox', -half + ' ' + topY + ' ' + w + ' ' + h);
     svg.style.width = w * unit + 'px';

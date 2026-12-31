@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/live", "destination": "/index.html" },
     { "source": "/setup", "destination": "/setup.html" },
     { "source": "/overlay.html", "destination": "/index.html" }
   ]
