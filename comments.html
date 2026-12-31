@@ -7,6 +7,7 @@
 </head>
 <body>
 <script>
+// &server uses a plain web connection, not WebRTC. The dock link needs &server (or &server2) too.
 // /comments/<Social Stream session id> opens that session's featured comment with our style.
 (function () {
   var id = decodeURIComponent((/^\/comments\/([^\/]+)\/?$/.exec(location.pathname) || [])[1] || '');
@@ -15,7 +16,7 @@
     return;
   }
   location.replace('https://socialstream.ninja/featured.html?session=' + encodeURIComponent(id) +
-    '&transparent&noavatar&fade&showtime=15000&css=' + encodeURIComponent(location.origin + '/comments.css'));
+    '&server&transparent&noavatar&fade&showtime=15000&css=' + encodeURIComponent(location.origin + '/comments.css'));
 })();
 </script>
 </body>
